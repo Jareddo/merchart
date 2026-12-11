@@ -1,0 +1,23 @@
+# Archivos de entorno y credenciales sensibles
+.env
+.env.*
+*.env
+**/roles
+
+# Entornos virtuales de Python
+venv/
+.venv/
+env/
+
+# Caché de Python
+__pycache__/
+*.pyc
+
+# Respaldos locales de base de datos (pero sí permitir el script unificado)
+*.dump
+*.sql
+!merchart_completo.sql
+backups/
+
+# Documentos borradores (quitar si deseas subirlos)
+archivos_genericos/

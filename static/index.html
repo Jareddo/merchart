@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MerchArt — Tienda & Logística IO</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    body { background-color: #09090b; color: #f4f4f5; font-family: system-ui, -apple-system, sans-serif; }
+    #mapa-logistica { height: 470px; width: 100%; border-radius: 0.75rem; z-index: 1; background: #18181b; }
+    .tab-btn.active { background-color: #f4f4f5; color: #09090b; font-weight: 600; }
+    .leaflet-popup-content-wrapper { background: #18181b; color: #f4f4f5; border: 1px solid #3f3f46; }
+    .leaflet-popup-tip { background: #18181b; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Barra de navegación adaptada por rol -->
+  <header class="border-b border-zinc-800 bg-zinc-950/90 backdrop-blur sticky top-0 z-40">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <span class="text-xl font-bold tracking-tight text-white">MERCH<span class="text-emerald-400">ART</span></span>
+        <span class="text-xs px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400 border border-zinc-700">PostgreSQL + IO (A12)</span>
+      </div>
+
+      <nav class="flex flex-wrap gap-1.5 text-sm">
+        <button onclick="cambiarTab('catalogo')" id="btn-tab-catalogo" class="tab-btn active px-3 py-1.5 rounded-lg transition">Catálogo</button>
+        <button onclick="cambiarTab('briefs')" id="btn-tab-briefs" class="tab-btn px-3 py-1.5 rounded-lg text-zinc-300 hover:bg-zinc-800 transition">Brief IA</button>
+        <button onclick="cambiarTab('mis-pedidos')" id="btn-tab-mis-pedidos" class="hidden tab-btn px-3 py-1.5 rounded-lg text-zinc-300 hover:bg-zinc-800 transition">Mis Pedidos</button>
+        <button onclick="cambiarTab('logistica')" id="btn-tab-logistica" class="hidden tab-btn px-3 py-1.5 rounded-lg text-zinc-300 hover:bg-zinc-800 transition">Logística IO (Mapa)</button>
+        <button onclick="cambiarTab('admin')" id="btn-tab-admin" class="hidden tab-btn px-3 py-1.5 rounded-lg text-zinc-300 hover:bg-zinc-800 transition">Admin & Auditoría</button>
+      </nav>
+
+      <div id="zona-auth" class="flex items-center gap-2 text-sm">
+        <button onclick="abrirModalAuth()" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold transition">
+          Iniciar Sesión
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Notificación flotante -->
+  <div id="toast" class="hidden fixed bottom-5 right-5 z-[100] max-w-md px-4 py-3 rounded-xl border text-sm font-medium shadow-2xl"></div>
+
+  <main class="max-w-7xl w-full mx-auto px-4 py-6 flex-1">
+
+    <!-- ================================================================ -->
+    <!-- PESTAÑA 1 (INICIO): CATÁLOGO DE PRENDAS (NEGOCIO 2)              -->
+    <!-- ================================================================ -->
+    <section id="tab-catalogo" class="space-y-5">
+      <div class="flex items-center justify-between">
+        <div>
+          <h1 class="text-lg font-semibold text-white">Catálogo de Prendas Bajo Demanda</h1>
+          <p class="text-xs text-zinc-400">Datos servidos desde <code class="text-emerald-400">vista_catalogo_publico</code>. Los montos se calculan exclusivamente en PostgreSQL.</p>
+        </div>
+        <button onclick="cargarCatalogo()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Actualizar</button>
+      </div>
+
+      <!-- Panel exclusivo de ADMINISTRADOR para añadir prendas e imágenes -->
+      <div id="panel-admin-catalogo" class="hidden bg-zinc-900 border border-emerald-500/30 rounded-xl p-5 space-y-4">
+        <div>
+          <h2 class="text-sm font-semibold text-white">Agregar Prenda al Catálogo (Solo Administrador)</h2>
+          <p class="text-xs text-zinc-400">Registra la prenda mediante <code class="text-emerald-400">sp_crear_prenda</code> y guarda la foto en <code class="text-zinc-300">static/img/</code>.</p>
+        </div>
+
+        <form id="form-crear-prenda" onsubmit="crearPrendaCatalogo(event)" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+          <div>
+            <label class="block text-zinc-400 mb-1">Artista / Concepto</label>
+            <select id="prod-artista" required class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100"></select>
+          </div>
+          <div>
+            <label class="block text-zinc-400 mb-1">Nombre de la prenda</label>
+            <input id="prod-nombre" type="text" required minlength="3" placeholder="Ej: Omakase Bomber Jacket" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" />
+          </div>
+          <div>
+            <label class="block text-zinc-400 mb-1">Tipo de prenda</label>
+            <select id="prod-tipo" required class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100">
+              <option value="HOODIE">HOODIE</option>
+              <option value="CHAQUETA">CHAQUETA</option>
+              <option value="POLERA">POLERA</option>
+              <option value="GORRA">GORRA</option>
+              <option value="TOP">TOP</option>
+              <option value="CONFECCION_ESPECIAL">CONFECCION_ESPECIAL</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-zinc-400 mb-1">Precio Base (Bs)</label>
+            <input id="prod-precio" type="number" step="0.01" min="1" required placeholder="Ej: 280" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" />
+          </div>
+          <div>
+            <label class="block text-zinc-400 mb-1">Días estimados de confección</label>
+            <input id="prod-dias" type="number" min="1" value="7" required class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" />
+          </div>
+          <div>
+            <label class="block text-zinc-400 mb-1">Imagen del producto (JPG, PNG, WEBP)</label>
+            <input id="prod-imagen" type="file" accept="image/png,image/jpeg,image/webp" onchange="previsualizarImagenProd(this)"
+                   class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-zinc-300 file:mr-2 file:py-1 file:px-2.5 file:rounded file:border-0 file:bg-zinc-800 file:text-zinc-200" />
+          </div>
+
+          <div class="md:col-span-2 lg:col-span-3 flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div id="preview-prod-wrap" class="hidden flex items-center gap-3">
+              <img id="preview-prod-img" src="" alt="Vista previa" class="w-14 h-14 object-cover rounded-lg border border-zinc-700 bg-zinc-950" />
+              <span class="text-zinc-400">Vista previa lista para subir</span>
+            </div>
+            <button type="submit" class="ml-auto px-5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold transition">
+              + Agregar al Catálogo (SP)
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div id="grid-catalogo" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- PESTAÑA 2: BRIEF DE DISEÑO IA (NEGOCIO 1 + WHATSAPP)             -->
+    <!-- ================================================================ -->
+    <section id="tab-briefs" class="hidden max-w-2xl mx-auto space-y-5">
+      <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-6 space-y-4">
+        <div>
+          <h1 class="text-lg font-semibold text-white">Solicitar Brief Técnico de Diseño (Negocio 1)</h1>
+          <p class="text-xs text-zinc-400 mt-1">Describe la estética del artista que buscas. Tu orden se crea con <code class="text-emerald-400">sp_solicitar_brief</code> y se libera tras confirmar el pago por QR.</p>
+        </div>
+
+        <form id="form-brief" onsubmit="enviarSolicitudBrief(event)" class="space-y-4 text-sm">
+          <div>
+            <label class="block text-xs text-zinc-400 mb-1">Artista / Estética de Referencia</label>
+            <select id="select-artista" required class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100"></select>
+          </div>
+          <div>
+            <label class="block text-xs text-zinc-400 mb-1">Describe tu idea (mínimo 15 caracteres)</label>
+            <textarea id="input-desc-brief" required minlength="15" rows="4" placeholder="Ej: Quiero un hoodie oversized negro lavado con estética Sayonara, tipografía japonesa en espalda y bordado rojo pequeño en el pecho..." class="w-full bg-zinc-950 border border-zinc-700 rounded-lg p-3 text-zinc-100"></textarea>
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold transition">
+            Generar Orden de Brief
+          </button>
+        </form>
+
+        <div id="resultado-brief" class="hidden p-4 rounded-xl bg-emerald-950/40 border border-emerald-500/40 space-y-2 text-sm"></div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- PESTAÑA 3: MIS PEDIDOS (SOLO PEDIDOS DEL USUARIO LOGUEADO)       -->
+    <!-- ================================================================ -->
+    <section id="tab-mis-pedidos" class="hidden space-y-5">
+      <div class="flex items-center justify-between">
+        <div>
+          <h1 class="text-lg font-semibold text-white">Mis Pedidos</h1>
+          <p class="text-xs text-zinc-400">Historial privado de tus compras y estado de confección/pago.</p>
+        </div>
+        <button onclick="cargarMisPedidos()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Actualizar</button>
+      </div>
+
+      <div class="bg-zinc-900 border border-zinc-800 rounded-xl overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="bg-zinc-950 text-zinc-400 border-b border-zinc-800">
+            <tr>
+              <th class="p-3">Pedido</th>
+              <th class="p-3">Producto / Servicio</th>
+              <th class="p-3">Talla / Cant.</th>
+              <th class="p-3">Total (Bs)</th>
+              <th class="p-3">Pago</th>
+              <th class="p-3">Estado</th>
+              <th class="p-3">Acción</th>
+            </tr>
+          </thead>
+          <tbody id="tabla-mis-pedidos" class="divide-y divide-zinc-800">
+            <tr><td colspan="7" class="p-4 text-zinc-500 text-center">Aún no tienes pedidos registrados.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- PESTAÑA 4: LOGÍSTICA IO (SOLO ADMINISTRADOR)                     -->
+    <!-- ================================================================ -->
+    <section id="tab-logistica" class="hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-4 bg-zinc-900/70 border border-zinc-800 p-4 rounded-xl">
+        <div>
+          <h1 class="text-lg font-semibold text-white">Asignación Óptima de Repartidores (Método Húngaro — A12)</h1>
+          <p class="text-xs text-zinc-400">Panel operativo interno para minimizar entregas sobre calles de Santa Cruz comparadas contra el plan actual.</p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3 text-sm">
+          <select id="select-criterio" class="bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-1.5 text-zinc-100">
+            <option value="costo">Minimizar Costo (Bs)</option>
+            <option value="distancia">Minimizar Distancia (km)</option>
+            <option value="tiempo">Minimizar Tiempo (min)</option>
+          </select>
+
+          <label class="flex items-center gap-2 cursor-pointer text-xs text-zinc-300 bg-zinc-950 border border-zinc-700 px-3 py-2 rounded-lg">
+            <input type="checkbox" id="check-offline" class="accent-emerald-500" />
+            Modo Offline
+          </label>
+
+          <label class="flex items-center gap-2 cursor-pointer text-xs text-amber-300 bg-zinc-950 border border-amber-500/40 px-3 py-2 rounded-lg">
+            <input type="checkbox" id="check-clic-mapa" class="accent-amber-400" />
+            Clic en mapa = Nuevo pedido
+          </label>
+
+          <button onclick="ejecutarOptimizacion()" class="px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold transition">
+            Optimizar Ahora
+          </button>
+        </div>
+      </div>
+
+      <!-- KPIs -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-4">
+          <p class="text-xs text-zinc-400">Plan Actual (Orden de llegada)</p>
+          <p id="kpi-actual" class="text-2xl font-bold text-zinc-200 mt-1">--</p>
+          <p id="kpi-actual-sub" class="text-xs text-zinc-500 mt-0.5">--</p>
+        </div>
+        <div class="bg-zinc-900 border border-emerald-500/30 rounded-xl p-4">
+          <p class="text-xs text-emerald-400">Plan Óptimo (Método Húngaro)</p>
+          <p id="kpi-optimo" class="text-2xl font-bold text-emerald-400 mt-1">--</p>
+          <p id="kpi-optimo-sub" class="text-xs text-zinc-400 mt-0.5">--</p>
+        </div>
+        <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-4">
+          <p class="text-xs text-zinc-400">Ahorro Logrado</p>
+          <p id="kpi-ahorro" class="text-2xl font-bold text-amber-400 mt-1">--</p>
+          <p id="kpi-ahorro-sub" class="text-xs text-zinc-400 mt-0.5">--</p>
+        </div>
+        <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-4">
+          <p class="text-xs text-zinc-400">Motor de Rutas & Matriz</p>
+          <p id="kpi-fuente" class="text-base font-semibold text-zinc-100 mt-1.5">--</p>
+          <p id="kpi-dim" class="text-xs text-zinc-400 mt-1">--</p>
+        </div>
+      </div>
+
+      <!-- Mapa + Lista -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 bg-zinc-900 border border-zinc-800 rounded-xl p-3">
+          <div id="mapa-logistica"></div>
+          <div class="flex flex-wrap items-center justify-between text-xs text-zinc-400 mt-2.5 px-1 gap-2">
+            <span>Leyenda: <strong class="text-sky-400">● Repartidor (Moto)</strong> · <strong class="text-rose-400">● Pedido Listo</strong> · <strong class="text-amber-400">● En cola</strong> · Líneas = Asignación óptima</span>
+            <span id="estado-cola-espera" class="text-amber-400"></span>
+          </div>
+        </div>
+
+        <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold text-white">Asignaciones Óptimas</h2>
+            <button onclick="rehabilitarTodosRepartidores()" class="text-xs text-sky-400 hover:underline">Liberar motos</button>
+          </div>
+          <div id="lista-asignaciones" class="space-y-2.5 overflow-y-auto max-h-[430px] pr-1 text-xs">
+            <p class="text-zinc-500">Presiona "Optimizar Ahora" para calcular asignaciones.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Matriz Solver + Probador -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-4">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h2 class="text-sm font-semibold text-white">Matriz de Costos (Validación Excel Solver / LINGO)</h2>
+              <p class="text-xs text-zinc-400">Las celdas resaltadas en verde indican la asignación óptima del Método Húngaro.</p>
+            </div>
+            <button onclick="copiarMatrizExcel()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-100 border border-zinc-700 transition">
+              Copiar para Excel
+            </button>
+          </div>
+          <div id="contenedor-matriz-solver" class="overflow-x-auto text-xs">
+            <p class="text-zinc-500">Sin datos aún.</p>
+          </div>
+        </div>
+
+        <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-4">
+          <h2 class="text-sm font-semibold text-white mb-1">Probador de Matrices Libres (Pruebas Cruzadas — Clase 7)</h2>
+          <p class="text-xs text-zinc-400 mb-3">Pega una matriz (filas por línea, valores separados por coma o espacio). Soporta matrices rectangulares, empates y ceros.</p>
+          <textarea id="input-matriz-manual" rows="4" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg p-2.5 text-xs font-mono text-zinc-100 focus:outline-none focus:border-emerald-500">10, 12, 25, 30
+11, 28, 15, 22
+20, 14, 12, 24</textarea>
+          <div class="flex items-center justify-between mt-2.5">
+            <button onclick="probarMatrizManual()" class="px-3.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-zinc-950 font-semibold text-xs transition">
+              Resolver Matriz Propia
+            </button>
+            <span id="resultado-matriz-manual" class="text-xs text-zinc-300"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- PESTAÑA 5: ADMIN & AUDITORÍA (SOLO ADMINISTRADOR)                -->
+    <!-- ================================================================ -->
+    <section id="tab-admin" class="hidden space-y-5">
+      <div class="flex items-center justify-between">
+        <div>
+          <h1 class="text-lg font-semibold text-white">Panel Administrativo y Disparador de Auditoría</h1>
+          <p class="text-xs text-zinc-400">Requiere rol <code class="text-amber-400">ADMINISTRADOR</code>. Al verificar un pago se dispara <code class="text-emerald-400">trg_auditoria_pedidos_pago</code> en PostgreSQL.</p>
+        </div>
+        <button onclick="cargarReportePedidos()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Recargar Reporte</button>
+      </div>
+
+      <div id="alerta-trigger" class="hidden p-4 rounded-xl bg-zinc-900 border border-emerald-500/50 text-xs font-mono"></div>
+
+      <!-- Alta privada de personal interno (solo ADMINISTRADOR) -->
+      <div id="panel-crear-usuario-admin" class="hidden bg-zinc-900 border border-zinc-800 rounded-xl p-4 space-y-3">
+        <h2 class="text-sm font-semibold text-white">Registrar Personal Interno (Solo Administrador)</h2>
+        <form id="form-admin-usuario" onsubmit="crearUsuarioInterno(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
+          <input id="adm-nombre" type="text" required placeholder="Nombre completo" class="bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" />
+          <input id="adm-email" type="email" required placeholder="Correo" class="bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" />
+          <input id="adm-tel" type="text" required placeholder="Teléfono" class="bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" />
+          <input id="adm-pass" type="password" required minlength="6" placeholder="Contraseña (mín. 6)" class="bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" />
+          <select id="adm-rol" class="bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100">
+            <option value="ADMINISTRADOR">ADMINISTRADOR</option>
+            <option value="TALLER">TALLER</option>
+            <option value="CLIENTE">CLIENTE</option>
+          </select>
+          <button type="submit" class="rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold px-3 py-2 transition">
+            Crear Usuario
+          </button>
+        </form>
+      </div>
+
+      <div class="bg-zinc-900 border border-zinc-800 rounded-xl overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="bg-zinc-950 text-zinc-400 border-b border-zinc-800">
+            <tr>
+              <th class="p-3">ID</th>
+              <th class="p-3">Cliente</th>
+              <th class="p-3">Ítem</th>
+              <th class="p-3">Talla / Cant.</th>
+              <th class="p-3">Total (Bs)</th>
+              <th class="p-3">Pago</th>
+              <th class="p-3">Producción</th>
+              <th class="p-3">Acción</th>
+            </tr>
+          </thead>
+          <tbody id="tabla-pedidos-admin" class="divide-y divide-zinc-800">
+            <tr><td colspan="8" class="p-4 text-zinc-500 text-center">Inicia sesión como ADMINISTRADOR para consultar el reporte.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Modal de Confirmación de Pedido (Checkout Rápido) -->
+  <div id="modal-checkout" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="bg-zinc-900 border border-zinc-700 rounded-2xl max-w-md w-full p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-base font-semibold text-white">Confirmar Pedido</h2>
+        <button onclick="cerrarModalCheckout()" class="text-zinc-400 hover:text-white text-lg">&times;</button>
+      </div>
+
+      <div id="checkout-form-wrap" class="space-y-4">
+        <div class="flex items-center gap-3.5 bg-zinc-950 border border-zinc-800 rounded-xl p-3">
+          <img id="chk-img" src="" alt="" class="w-16 h-16 rounded-lg object-cover bg-zinc-900 border border-zinc-800 hidden" />
+          <div class="min-w-0">
+            <p id="chk-artista" class="text-[11px] uppercase tracking-wider text-emerald-400 font-semibold"></p>
+            <p id="chk-nombre" class="text-sm font-bold text-white truncate"></p>
+            <p id="chk-precio-unit" class="text-xs text-zinc-400"></p>
+          </div>
+        </div>
+
+        <form id="form-checkout" onsubmit="confirmarPedidoPrenda(event)" class="space-y-3 text-xs">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-zinc-400 mb-1">Talla</label>
+              <select id="chk-talla" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100">
+                <option value="S">S</option>
+                <option value="M">M</option>
+                <option value="L">L</option>
+                <option value="XL">XL</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-zinc-400 mb-1">Cantidad</label>
+              <input id="chk-cantidad" type="number" min="1" max="10" value="1" oninput="actualizarTotalCheckout()"
+                     class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" />
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between bg-zinc-950 border border-zinc-800 rounded-lg px-3.5 py-2.5">
+            <span class="text-zinc-400">Total a pagar (verificado por BD)</span>
+            <span id="chk-total" class="text-base font-bold text-emerald-400">0 Bs</span>
+          </div>
+
+          <div class="flex gap-2 pt-1">
+            <button type="button" onclick="cerrarModalCheckout()" class="flex-1 py-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold transition">
+              Cancelar
+            </button>
+            <button id="btn-confirmar-checkout" type="submit" class="flex-1 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold transition">
+              Confirmar Pedido
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div id="checkout-exito" class="hidden space-y-3 text-sm"></div>
+    </div>
+  </div>
+
+  <!-- Modal de Login / Registro -->
+  <div id="modal-auth" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="bg-zinc-900 border border-zinc-700 rounded-2xl max-w-md w-full p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 id="titulo-modal-auth" class="text-base font-semibold text-white">Iniciar Sesión en MerchArt</h2>
+        <button onclick="cerrarModalAuth()" class="text-zinc-400 hover:text-white text-lg">&times;</button>
+      </div>
+
+      <div class="flex gap-2 text-xs">
+        <button onclick="alternarModoAuth('login')" id="btn-modo-login" class="flex-1 py-1.5 rounded-lg bg-zinc-100 text-zinc-950 font-semibold">Ingresar</button>
+        <button onclick="alternarModoAuth('registro')" id="btn-modo-reg" class="flex-1 py-1.5 rounded-lg bg-zinc-800 text-zinc-300">Crear Cuenta</button>
+      </div>
+
+      <div id="auth-error" class="hidden p-3 rounded-lg bg-rose-600/20 border border-rose-500 text-rose-200 text-xs"></div>
+
+      <form id="form-login" onsubmit="ejecutarLogin(event)" class="space-y-3 text-sm">
+        <input id="login-email" type="email" required placeholder="Correo electrónico" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" />
+        <input id="login-pass" type="password" required placeholder="Contraseña" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" />
+        <button type="submit" class="w-full py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold">Entrar</button>
+      </form>
+
+      <form id="form-registro" onsubmit="ejecutarRegistro(event)" class="hidden space-y-3 text-sm">
+        <input id="reg-nombre" type="text" required placeholder="Nombre completo" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" />
+        <input id="reg-email" type="email" required placeholder="Correo electrónico" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" />
+        <input id="reg-tel" type="text" required placeholder="WhatsApp (ej. 75012345)" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" />
+        <input id="reg-pass" type="password" required minlength="6" placeholder="Contraseña segura (mín. 6)" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" />
+        <button type="submit" class="w-full py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold">Crear Cuenta</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=3"></script>
+</body>
+</html>
